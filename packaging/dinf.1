@@ -1,0 +1,107 @@
+.TH DINF 1 "December 2026" "dinf" "User Commands"
+.SH NAME
+dinf \- assess how a domain is configured, what it runs, and what it is for
+.SH SYNOPSIS
+.B dinf
+[\fIoptions\fR] \fIdomain\fR
+.SH DESCRIPTION
+.B dinf
+queries public DNS, certificate transparency, a short list of common
+hostnames, HTTP, TLS, and registration data, then prints a terminal report
+or JSON. It is light-touch: one TCP connection per common port, a few HTTP
+fetches, and one AXFR attempt per nameserver. AXFR is reported as allowed
+or refused. The zone is not saved. It does not log in, exploit services, or
+send SYN probes.
+.SH OPTIONS
+.TP
+.B \-\-json
+Print the report as JSON (schema 1.0.0). See
+.B \-\-schema\fR.
+.TP
+.B \-\-quick
+Skip the subdomain wordlist, certificate transparency, extended port list,
+SMTP banner, and MTA-STS policy fetch.
+.TP
+.B \-\-no-subdomains
+Do not discover subdomains.
+.TP
+.B \-\-timeout
+\fIduration\fR
+Overall time budget. The default is 45s, or 25s with
+.B \-\-quick
+when this flag is omitted.
+.TP
+.B \-\-concurrency
+\fIn\fR
+Maximum concurrent probes, from 1 to 64. Default 20.
+.TP
+.B \-\-only
+\fIsections\fR
+Comma-separated list: dns, subdomains, reach, web, tls, mail, whois,
+summary, services.
+.B \-\-only summary
+still runs the full assessment and prints only the summary.
+.TP
+.B \-\-resolvers
+\fIhosts\fR
+Comma-separated DNS resolvers. Default: system resolvers, then 1.1.1.1,
+8.8.8.8, and 9.9.9.9.
+.TP
+.B \-\-no-color
+Disable ANSI color. Color is also off when stdout is not a terminal or when
+.B NO_COLOR
+is set.
+.TP
+.B \-\-require-root
+Exit immediately if a raw ICMP socket cannot be opened. Same as
+.BR \-\-privileged .
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.B \-\-schema
+Print the JSON schema and exit.
+.TP
+.B \-\-help
+Show the same usage text.
+.SH PRIVILEGES
+DNS, HTTP, TLS, WHOIS, and TCP connect checks need no special privileges.
+ICMP echo (ping) and TTL-based operating-system guesses need a raw ICMP
+socket: root, or on Linux
+.B CAP_NET_RAW
+(\fBsudo setcap cap_net_raw+ep <path-to-dinf>\fR). On Linux, ping alone may
+work without root when
+.I /proc/sys/net/ipv4/ping_group_range
+allows unprivileged ICMP. TTL is visible only on a raw socket. Without
+permission those checks are skipped and named in the report.
+.B dinf
+does not send SYN probes. On macOS, use sudo; setcap is Linux-only.
+.SH ENVIRONMENT
+.TP
+.B SECURITYTRAILS_API_KEY
+Optional. Adds passive subdomain names. Never required.
+.TP
+.B SHODAN_API_KEY
+Optional. Adds hosting and OS hints for a few resolved addresses. Never required.
+.TP
+.B NO_COLOR
+Disable ANSI color when set to any value.
+.SH EXIT STATUS
+.TP
+.B 0
+A report was written. Individual check failures are inside the report.
+.TP
+.B 2
+Bad usage, invalid domain, or
+.B \-\-require-root
+failed.
+.SH SEE ALSO
+Full usage:
+.B dinf \-\-help
+JSON shape:
+.B dinf \-\-schema
+and
+.I schema/dinf.schema.json
+in the source tree.
+Project page:
+.I https://github.com/trawn3333/dinf

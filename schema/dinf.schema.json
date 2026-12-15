@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/trawn3333/dinf/schema/dinf.schema.json",
+  "title": "dinf report",
+  "description": "Stable JSON document produced by `dinf --json`. schema_version 1.0.0. A null section was not run. An empty array means the section ran and found nothing. Confidence values are high, medium, or low. Finding severity is info, low, medium, or high. Purpose is placeholder, parked, redirect, ecommerce, marketing_site, web_application, mail_only, or unknown.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "tool", "domain", "queried_at", "elapsed_ms", "options", "privileges", "warnings", "errors", "skipped", "dns", "subdomains", "hosts", "web", "tls", "os_hints", "mail", "third_party", "rdap", "summary"],
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0.0"},
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": {"type": "string"},
+        "version": {"type": "string"}
+      }
+    },
+    "domain": {"type": "string"},
+    "queried_at": {"type": "string", "format": "date-time"},
+    "elapsed_ms": {"type": "integer", "minimum": 0},
+    "options": {"$ref": "#/$defs/options"},
+    "privileges": {"$ref": "#/$defs/privileges"},
+    "warnings": {"type": "array", "items": {"$ref": "#/$defs/warning"}},
+    "errors": {"type": "array", "items": {"$ref": "#/$defs/error"}},
+    "skipped": {"type": "array", "items": {"$ref": "#/$defs/skipped"}},
+    "dns": {"type": ["object", "null"], "$ref": "#/$defs/dns"},
+    "subdomains": {"type": ["object", "null"], "description": "Passive and light name discovery."},
+    "hosts": {"type": ["array", "null"], "items": {"$ref": "#/$defs/host"}},
+    "web": {"type": ["array", "null"], "items": {"$ref": "#/$defs/web"}},
+    "tls": {"type": ["array", "null"], "items": {"$ref": "#/$defs/tls"}},
+    "os_hints": {"type": ["array", "null"], "items": {"$ref": "#/$defs/osHint"}},
+    "mail": {"type": ["object", "null"]},
+    "third_party": {"type": ["array", "null"], "items": {"$ref": "#/$defs/service"}},
+    "rdap": {"type": ["object", "null"], "description": "Registration data. source is rdap or whois."},
+    "summary": {"type": ["object", "null"], "$ref": "#/$defs/summary"}
+  },
+  "$defs": {
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quick", "timeout", "concurrency", "only", "no_subdomains", "require_root", "resolvers"],
+      "properties": {
+        "quick": {"type": "boolean"},
+        "timeout": {"type": "string"},
+        "concurrency": {"type": "integer"},
+        "only": {"type": "array", "items": {"type": "string"}},
+        "no_subdomains": {"type": "boolean"},
+        "require_root": {"type": "boolean"},
+        "resolvers": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "privileges": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["uid", "euid", "root", "cap_net_raw", "icmp_mode", "ttl_observable"],
+      "properties": {
+        "uid": {"type": "integer"},
+        "euid": {"type": "integer"},
+        "root": {"type": "boolean"},
+        "cap_net_raw": {"type": "boolean"},
+        "icmp_mode": {"type": "string", "enum": ["raw", "unprivileged", "unavailable"]},
+        "ttl_observable": {"type": "boolean"}
+      }
+    },
+    "warning": {
+      "type": "object",
+      "required": ["code", "check", "message"],
+      "properties": {
+        "code": {"type": "string"},
+        "check": {"type": "string"},
+        "message": {"type": "string"}
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["check", "message"],
+      "properties": {
+        "check": {"type": "string"},
+        "message": {"type": "string"}
+      }
+    },
+    "skipped": {
+      "type": "object",
+      "required": ["check", "reason"],
+      "properties": {
+        "check": {"type": "string"},
+        "reason": {"type": "string"}
+      }
+    },
+    "inference": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "confidence": {"type": "string", "enum": ["high", "medium", "low", ""]},
+        "evidence": {"type": "string"}
+      }
+    },
+    "dns": {
+      "type": "object",
+      "properties": {
+        "resolver": {"type": "string"},
+        "records": {"type": "object"},
+        "dnssec": {
+          "type": "object",
+          "properties": {
+            "signed": {"type": "boolean"},
+            "ds": {"type": "boolean"},
+            "dnskey": {"type": "boolean"},
+            "rrsig": {"type": "boolean"},
+            "validated": {"type": "boolean"}
+          }
+        },
+        "provider": {"$ref": "#/$defs/inference"},
+        "axfr": {
+          "type": "object",
+          "properties": {
+            "status": {"type": "string", "enum": ["allowed", "refused", "mixed", "unavailable"]},
+            "nameservers": {"type": "array"}
+          }
+        }
+      }
+    },
+    "host": {"type": "object"},
+    "web": {"type": "object"},
+    "tls": {"type": "object"},
+    "osHint": {
+      "type": "object",
+      "required": ["host", "guess", "confidence", "source", "evidence"],
+      "properties": {
+        "host": {"type": "string"},
+        "guess": {"type": "string"},
+        "confidence": {"type": "string"},
+        "source": {"type": "string", "description": "ssh_banner, server_header, ttl, or shodan"},
+        "evidence": {"type": "string"}
+      }
+    },
+    "service": {
+      "type": "object",
+      "required": ["name", "evidence", "record"],
+      "properties": {
+        "name": {"type": "string"},
+        "evidence": {"type": "string"},
+        "record": {"type": "string"}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["purpose", "narrative", "hosting", "stack", "findings"],
+      "properties": {
+        "purpose": {"type": "string"},
+        "narrative": {"type": "string"},
+        "hosting": {"type": "array", "items": {"type": "string"}},
+        "stack": {"type": "array", "items": {"type": "string"}},
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["severity", "title", "detail"],
+            "properties": {
+              "severity": {"type": "string", "enum": ["info", "low", "medium", "high"]},
+              "title": {"type": "string"},
+              "detail": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  }
+}
