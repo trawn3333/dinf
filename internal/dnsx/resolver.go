@@ -11,6 +11,7 @@ import (
 
 	"github.com/miekg/dns"
 	"github.com/trawn3333/dinf/internal/normalize"
+	"github.com/trawn3333/dinf/internal/stable"
 )
 
 // Resolver is a small recursive client. It is safe for concurrent use.
@@ -59,9 +60,23 @@ func New(servers []string) *Resolver {
 	return &Resolver{Servers: servers, Timeout: 4 * time.Second}
 }
 
-// Exchange sends one query. SERVFAIL and transport errors try the next server.
-// The returned server is the one that answered.
+// Exchange sends one query. Transient timeouts and SERVFAIL are retried.
+// The returned server is the one that answered. NXDOMAIN is success with no data.
 func (r *Resolver) Exchange(ctx context.Context, name string, qtype uint16) (*dns.Msg, string, error) {
+	var msg *dns.Msg
+	var srv string
+	err := stable.Do(ctx, func() error {
+		var e error
+		msg, srv, e = r.exchangeOnce(ctx, name, qtype)
+		return e
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return msg, srv, nil
+}
+
+func (r *Resolver) exchangeOnce(ctx context.Context, name string, qtype uint16) (*dns.Msg, string, error) {
 	if len(r.Servers) == 0 {
 		return nil, "", errors.New("no resolvers")
 	}

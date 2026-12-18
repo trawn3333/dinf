@@ -87,9 +87,9 @@ func Text(w io.Writer, rep *model.Report, color bool) {
 			}
 			p.kv("", label+"  "+extra)
 		}
-		p.list("A", rep.DNS.Records.A)
-		p.list("AAAA", rep.DNS.Records.AAAA)
-		p.list("CNAME", rep.DNS.Records.CNAME)
+		p.rec("A", rep.DNS.Records.Status.A, rep.DNS.Records.A)
+		p.rec("AAAA", rep.DNS.Records.Status.AAAA, rep.DNS.Records.AAAA)
+		p.rec("CNAME", rep.DNS.Records.Status.CNAME, rep.DNS.Records.CNAME)
 		var ns []string
 		for _, n := range rep.DNS.Records.NS {
 			line := n.Host
@@ -98,10 +98,20 @@ func Text(w io.Writer, rep *model.Report, color bool) {
 			}
 			ns = append(ns, line)
 		}
-		p.list("NS", ns)
-		if rep.DNS.Records.SOA != nil {
+		if rep.DNS.Records.Status.NS.Status == model.StatusFailed {
+			p.kv("NS", "FAILED "+one(rep.DNS.Records.Status.NS.Error, 80))
+		} else if len(ns) == 0 {
+			p.kv("NS", "none")
+		} else {
+			p.list("NS", ns)
+		}
+		if rep.DNS.Records.Status.SOA.Status == model.StatusFailed {
+			p.kv("SOA", "FAILED "+one(rep.DNS.Records.Status.SOA.Error, 80))
+		} else if rep.DNS.Records.SOA != nil {
 			soa := rep.DNS.Records.SOA
 			p.kv("SOA", fmt.Sprintf("%s  %s  serial %d", soa.NS, soa.Email, soa.Serial))
+		} else {
+			p.kv("SOA", "none")
 		}
 		var mx []string
 		for _, m := range rep.DNS.Records.MX {
@@ -111,18 +121,24 @@ func Text(w io.Writer, rep *model.Report, color bool) {
 			}
 			mx = append(mx, fmt.Sprintf("%d %s", m.Preference, m.Host))
 		}
-		p.list("MX", mx)
-		p.list("TXT", clipAll(rep.DNS.Records.TXT, 100))
+		if rep.DNS.Records.Status.MX.Status == model.StatusFailed {
+			p.kv("MX", "FAILED "+one(rep.DNS.Records.Status.MX.Error, 80))
+		} else if len(mx) == 0 {
+			p.kv("MX", "none")
+		} else {
+			p.list("MX", mx)
+		}
+		p.rec("TXT", rep.DNS.Records.Status.TXT, clipAll(rep.DNS.Records.TXT, 100))
 		var caa []string
 		for _, c := range rep.DNS.Records.CAA {
 			caa = append(caa, fmt.Sprintf("%d %s %s", c.Flag, c.Tag, c.Value))
 		}
-		p.list("CAA", caa)
+		p.rec("CAA", rep.DNS.Records.Status.CAA, caa)
 		var srv []string
 		for _, s := range rep.DNS.Records.SRV {
 			srv = append(srv, fmt.Sprintf("%s %d %s:%d", s.Service, s.Priority, s.Target, s.Port))
 		}
-		p.list("SRV", srv)
+		p.rec("SRV", rep.DNS.Records.Status.SRV, srv)
 	}
 	if rep.Subdomains != nil {
 		p.section("Subdomains")
@@ -135,7 +151,20 @@ func Text(w io.Writer, rep *model.Report, color bool) {
 		}
 		p.kv("Wildcard", wild)
 		if rep.Subdomains.Checked > 0 {
-			p.kv("Checked", fmt.Sprintf("%d names, %d resolved", rep.Subdomains.Checked, len(rep.Subdomains.Names)))
+			failed := 0
+			resolved := 0
+			for _, n := range rep.Subdomains.Names {
+				if n.Status == model.StatusFailed {
+					failed++
+				} else if n.Resolved {
+					resolved++
+				}
+			}
+			line := fmt.Sprintf("%d names, %d resolved", rep.Subdomains.Checked, resolved)
+			if failed > 0 {
+				line += fmt.Sprintf(", %d failed", failed)
+			}
+			p.kv("Checked", line)
 		}
 		if rep.Subdomains.WildcardSuppressed > 0 {
 			p.kv("Suppressed", fmt.Sprintf("%d wildcard wordlist hits", rep.Subdomains.WildcardSuppressed))
@@ -161,7 +190,9 @@ func Text(w io.Writer, rep *model.Report, color bool) {
 		}
 		for _, n := range shown {
 			state := "no address"
-			if n.Resolved {
+			if n.Status == model.StatusFailed {
+				state = "FAILED " + one(n.Error, 60)
+			} else if n.Resolved {
 				state = strings.Join(n.IPs, ", ")
 			}
 			if n.WildcardMatch {
@@ -291,6 +322,9 @@ func Text(w io.Writer, rep *model.Report, color bool) {
 				}
 				p.kv("Cookies", strings.Join(cs, " | "))
 			}
+			if w.Retrieval == model.StatusFailed && w.Status == 0 {
+				p.kv("Result", one(w.Error, 100))
+			}
 			if w.Robots != nil {
 				p.kv("robots.txt", docLine(w.Robots))
 			}
@@ -349,7 +383,9 @@ func Text(w io.Writer, rep *model.Report, color bool) {
 			p.list("MX", mx)
 		}
 		p.kv("Provider", fmtInfer(rep.Mail.Provider))
-		if rep.Mail.SPF.Present {
+		if rep.Mail.SPF.Retrieval == model.StatusFailed {
+			p.kv("SPF", "FAILED "+one(rep.Mail.SPF.Error, 80))
+		} else if rep.Mail.SPF.Present {
 			line := "valid"
 			if !rep.Mail.SPF.Valid {
 				line = "invalid"
@@ -367,7 +403,9 @@ func Text(w io.Writer, rep *model.Report, color bool) {
 		} else {
 			p.kv("SPF", "absent")
 		}
-		if rep.Mail.DMARC.Present {
+		if rep.Mail.DMARC.Retrieval == model.StatusFailed {
+			p.kv("DMARC", "FAILED "+one(rep.Mail.DMARC.Error, 80))
+		} else if rep.Mail.DMARC.Present {
 			line := rep.Mail.DMARC.Policy
 			if !rep.Mail.DMARC.Valid {
 				line = "invalid"
@@ -502,6 +540,9 @@ func docLine(d *model.Doc) string {
 	if d == nil {
 		return ""
 	}
+	if d.Retrieval == model.StatusFailed {
+		return "FAILED " + one(d.Error, 60)
+	}
 	state := fmt.Sprintf("HTTP %d", d.Status)
 	if d.Present {
 		state = fmt.Sprintf("present, %d bytes", d.Bytes)
@@ -560,6 +601,23 @@ func (p *printer) kv(key, val string) {
 		key = key[:15] + "…"
 	}
 	p.line(fmt.Sprintf("  %s%s", pad(key, 16), val))
+}
+
+func (p *printer) rec(key string, st model.CheckStatus, vals []string) {
+	if st.Status == model.StatusFailed {
+		p.kv(key, "FAILED "+one(st.Error, 80))
+		if len(vals) > 0 {
+			p.list("", vals)
+		}
+		return
+	}
+	if len(vals) == 0 {
+		if st.Status == model.StatusEmpty || st.Status == model.StatusOK {
+			p.kv(key, "none")
+		}
+		return
+	}
+	p.list(key, vals)
 }
 
 func (p *printer) list(key string, vals []string) {

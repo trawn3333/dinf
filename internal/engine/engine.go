@@ -26,6 +26,7 @@ import (
 	"github.com/trawn3333/dinf/internal/normalize"
 	"github.com/trawn3333/dinf/internal/priv"
 	"github.com/trawn3333/dinf/internal/reach"
+	"github.com/trawn3333/dinf/internal/stable"
 	"github.com/trawn3333/dinf/internal/subdomain"
 	"github.com/trawn3333/dinf/internal/summary"
 	"github.com/trawn3333/dinf/internal/tlsx"
@@ -55,6 +56,7 @@ func Run(ctx context.Context, cfg config.Config) (*model.Report, error) {
 		Only:         cfg.OnlyList(),
 		NoSubdomains: cfg.NoSubdomains,
 		RequireRoot:  cfg.RequireRoot,
+		Timestamps:   cfg.Timestamps,
 		Resolvers:    []string{},
 	}
 	if w := priv.Warnings(status); len(w) > 0 {
@@ -173,7 +175,7 @@ func Run(ctx context.Context, cfg config.Config) (*model.Report, error) {
 		}
 		rep.TLS = certs
 	}
-	if dnsSec != nil && (cfg.Collect("dns") || cfg.Collect("services")) {
+	if dnsSec != nil && (cfg.Collect("dns") || cfg.Collect("services")) && dnsSec.Records.Status.TXT.Status != model.StatusFailed {
 		rep.ThirdParty = infer.Services(dnsSec.Records.TXT)
 	}
 	hints := append(osHints(ctx, hosts, pages, status), shodanOS...)
@@ -225,8 +227,8 @@ func Run(ctx context.Context, cfg config.Config) (*model.Report, error) {
 	if !showOS(cfg) {
 		rep.OSHints = nil
 	}
-	sort.Slice(rep.Errors, func(i, j int) bool { return rep.Errors[i].Check < rep.Errors[j].Check })
-	rep.ElapsedMS = time.Since(started).Milliseconds()
+	rep.ElapsedMS = stable.RoundMS(time.Since(started).Milliseconds())
+	stable.Finish(rep)
 	return rep, nil
 }
 
@@ -289,13 +291,14 @@ type nameHit struct {
 	IPs     []string
 	CNAME   string
 	Wild    bool
+	Err     string
 }
 
 func discover(ctx context.Context, res *dnsx.Resolver, domain string, cfg config.Config, ctRes ct.Result, apex *model.TLS) (*model.Subdomains, []nameHit) {
 	out := &model.Subdomains{
 		WildcardIPs:             []string{},
 		Names:                   []model.Subdomain{},
-		CertificateTransparency: model.CTResult{Source: ctRes.Source, NamesSeen: ctRes.Seen, Error: ctRes.Error},
+		CertificateTransparency: model.CTResult{Source: ctRes.Source, Retrieval: ctRes.Retrieval, Error: ctRes.Error},
 		WildcardCertificate:     ctRes.WildcardCert,
 	}
 	if apex != nil {
@@ -335,7 +338,12 @@ func discover(ctx context.Context, res *dnsx.Resolver, domain string, cfg config
 		for _, label := range subdomain.Wordlist() {
 			add(label+"."+domain, "wordlist")
 		}
-		for _, name := range ctRes.Names {
+		ctNames := append([]string{}, ctRes.Names...)
+		sort.Strings(ctNames)
+		for _, name := range ctNames {
+			if len(wanted) >= 160 {
+				break
+			}
 			add(name, "ct")
 		}
 		if key := os.Getenv("SECURITYTRAILS_API_KEY"); key != "" {
@@ -354,19 +362,19 @@ func discover(ctx context.Context, res *dnsx.Resolver, domain string, cfg config
 		}
 	}
 	out.Checked = len(wanted)
-	if len(wanted) > 160 {
-		wanted = wanted[:160]
-		out.Checked = len(wanted)
-	}
 	resolved := make([]nameHit, len(wanted))
 	fanout.Do(ctx, cfg.Concurrency, len(wanted), func(ctx context.Context, i int) {
-		ips, cname, _ := res.Resolve(ctx, wanted[i].name)
-		resolved[i] = nameHit{
+		ips, cname, err := res.Resolve(ctx, wanted[i].name)
+		hit := nameHit{
 			Name:    wanted[i].name,
 			Sources: seen[wanted[i].name],
 			IPs:     ips,
 			CNAME:   cname,
 		}
+		if err != nil {
+			hit.Err = stable.SanitizeError(err.Error())
+		}
+		resolved[i] = hit
 	})
 	var kept []nameHit
 	for _, hit := range resolved {
@@ -380,11 +388,11 @@ func discover(ctx context.Context, res *dnsx.Resolver, domain string, cfg config
 				onlyList = false
 			}
 		}
-		if match && onlyList && normalize.Label(hit.Name) != "www" {
+		if hit.Err == "" && match && onlyList && normalize.Label(hit.Name) != "www" {
 			out.WildcardSuppressed++
 			continue
 		}
-		if len(hit.IPs) == 0 {
+		if hit.Err == "" && len(hit.IPs) == 0 {
 			continue
 		}
 		hit.Wild = match
@@ -395,13 +403,22 @@ func discover(ctx context.Context, res *dnsx.Resolver, domain string, cfg config
 		kept = kept[:150]
 	}
 	for _, hit := range kept {
+		st := model.StatusOK
+		if hit.Err != "" {
+			st = model.StatusFailed
+		}
+		if hit.IPs == nil {
+			hit.IPs = []string{}
+		}
 		out.Names = append(out.Names, model.Subdomain{
 			Name:          hit.Name,
 			Sources:       hit.Sources,
-			Resolved:      len(hit.IPs) > 0,
+			Resolved:      st == model.StatusOK && len(hit.IPs) > 0,
 			WildcardMatch: hit.Wild,
 			IPs:           hit.IPs,
 			CNAME:         hit.CNAME,
+			Status:        st,
+			Error:         hit.Err,
 		})
 	}
 	return out, kept
@@ -410,7 +427,7 @@ func discover(ctx context.Context, res *dnsx.Resolver, domain string, cfg config
 func buildMail(ctx context.Context, res *dnsx.Resolver, domain string, dnsSec *model.DNS, cfg config.Config) *model.Mail {
 	m := &model.Mail{
 		MX:     append([]model.MX{}, dnsSec.Records.MX...),
-		SPF:    mail.ParseSPFRecords(dnsSec.Records.TXT),
+		SPF:    spfFromDNS(dnsSec),
 		SMTP:   []model.SMTP{},
 		DKIM:   model.DKIM{Checked: mail.DKIMSelectors(), Records: []model.DKIMRec{}},
 		MTASTS: model.MTASTS{MX: []string{}},
@@ -466,9 +483,15 @@ func buildMail(ctx context.Context, res *dnsx.Resolver, domain string, dnsSec *m
 	txts, err := res.LookupTXT(ctx, "_dmarc."+domain)
 	if err != nil {
 		m.DMARC = mail.ParseDMARCRecords(nil)
-		m.DMARC.Error = err.Error()
+		m.DMARC.Retrieval = model.StatusFailed
+		m.DMARC.Error = stable.SanitizeError(err.Error())
 	} else {
 		m.DMARC = mail.ParseDMARCRecords(txts)
+		if m.DMARC.Present {
+			m.DMARC.Retrieval = model.StatusOK
+		} else {
+			m.DMARC.Retrieval = model.StatusEmpty
+		}
 	}
 	sels := mail.DKIMSelectors()
 	found := make([]model.DKIMRec, len(sels))
@@ -477,6 +500,11 @@ func buildMail(ctx context.Context, res *dnsx.Resolver, domain string, dnsSec *m
 		qname := sels[i] + "._domainkey." + domain
 		msg, _, err := res.Exchange(ctx, qname, dns.TypeTXT)
 		if err != nil || msg == nil {
+			msgText := "no response"
+			if err != nil {
+				msgText = stable.SanitizeError(err.Error())
+			}
+			found[i] = model.DKIMRec{Selector: sels[i], Status: model.StatusFailed, Error: msgText}
 			return
 		}
 		var rec string
@@ -498,10 +526,14 @@ func buildMail(ctx context.Context, res *dnsx.Resolver, domain string, dnsSec *m
 			found[i] = model.DKIMRec{Selector: sels[i], Record: rec}
 			return
 		}
-		found[i] = model.DKIMRec{Selector: sels[i], Record: rec}
+		found[i] = model.DKIMRec{Selector: sels[i], Record: rec, Status: model.StatusOK}
 		oksel[i] = true
 	})
 	for i, ok := range oksel {
+		if found[i].Status == model.StatusFailed {
+			m.DKIM.Records = append(m.DKIM.Records, found[i])
+			continue
+		}
 		if ok {
 			m.DKIM.Records = append(m.DKIM.Records, found[i])
 			continue
@@ -510,7 +542,12 @@ func buildMail(ctx context.Context, res *dnsx.Resolver, domain string, dnsSec *m
 			m.DKIM.Empty++
 		}
 	}
-	if sts, err := res.LookupTXT(ctx, "_mta-sts."+domain); err == nil {
+	if sts, err := res.LookupTXT(ctx, "_mta-sts."+domain); err != nil {
+		m.MTASTS.Retrieval = model.StatusFailed
+		m.MTASTS.Error = stable.SanitizeError(err.Error())
+	} else if len(sts) == 0 {
+		m.MTASTS.Retrieval = model.StatusEmpty
+	} else {
 		for _, t := range sts {
 			if _, ok := mail.ParseMTASTSTXT(t); ok {
 				if cfg.Quick {
@@ -522,29 +559,67 @@ func buildMail(ctx context.Context, res *dnsx.Resolver, domain string, dnsSec *m
 				} else {
 					m.MTASTS = mail.FetchMTASTS(ctx, domain, t)
 				}
+				m.MTASTS.Retrieval = model.StatusOK
 				break
 			}
 		}
+		if m.MTASTS.Retrieval == "" {
+			m.MTASTS.Retrieval = model.StatusEmpty
+		}
 	}
-	if rpt, err := res.LookupTXT(ctx, "_smtp._tls."+domain); err == nil {
+	if rpt, err := res.LookupTXT(ctx, "_smtp._tls."+domain); err != nil {
+		m.TLSRPT.Retrieval = model.StatusFailed
+		m.TLSRPT.Error = stable.SanitizeError(err.Error())
+	} else if len(rpt) == 0 {
+		m.TLSRPT.Retrieval = model.StatusEmpty
+	} else {
 		for _, t := range rpt {
 			parsed := mail.ParseTLSRPT(t)
 			if parsed.Present {
 				m.TLSRPT = parsed
+				m.TLSRPT.Retrieval = model.StatusOK
 				break
 			}
 		}
+		if m.TLSRPT.Retrieval == "" {
+			m.TLSRPT.Retrieval = model.StatusEmpty
+		}
 	}
-	if bimi, err := res.LookupTXT(ctx, "default._bimi."+domain); err == nil {
+	if bimi, err := res.LookupTXT(ctx, "default._bimi."+domain); err != nil {
+		m.BIMI.Retrieval = model.StatusFailed
+		m.BIMI.Error = stable.SanitizeError(err.Error())
+	} else if len(bimi) == 0 {
+		m.BIMI.Retrieval = model.StatusEmpty
+	} else {
 		for _, t := range bimi {
 			parsed := mail.ParseBIMI(t)
 			if parsed.Present {
 				m.BIMI = parsed
+				m.BIMI.Retrieval = model.StatusOK
 				break
 			}
 		}
+		if m.BIMI.Retrieval == "" {
+			m.BIMI.Retrieval = model.StatusEmpty
+		}
 	}
 	return m
+}
+
+func spfFromDNS(dnsSec *model.DNS) model.SPF {
+	if dnsSec.Records.Status.TXT.Status == model.StatusFailed {
+		spf := mail.ParseSPFRecords(nil)
+		spf.Retrieval = model.StatusFailed
+		spf.Error = dnsSec.Records.Status.TXT.Error
+		return spf
+	}
+	spf := mail.ParseSPFRecords(dnsSec.Records.TXT)
+	if spf.Present {
+		spf.Retrieval = model.StatusOK
+	} else {
+		spf.Retrieval = model.StatusEmpty
+	}
+	return spf
 }
 
 func buildHosts(ctx context.Context, res *dnsx.Resolver, domain string, cfg config.Config, st priv.Status, dnsSec *model.DNS, mailSec *model.Mail, names []nameHit) ([]model.Host, []model.OSHint) {

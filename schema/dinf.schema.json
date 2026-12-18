@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/trawn3333/dinf/schema/dinf.schema.json",
   "title": "dinf report",
-  "description": "Stable JSON document produced by `dinf --json`. schema_version 1.0.0. A null section was not run. An empty array means the section ran and found nothing. Confidence values are high, medium, or low. Finding severity is info, low, medium, or high. Purpose is placeholder, parked, redirect, ecommerce, marketing_site, web_application, mail_only, or unknown.",
+  "description": "Stable JSON document produced by `dinf --json`. schema_version 1.1.0. A null section was not run. An empty array means the lookup succeeded and found nothing. status/retrieval `failed` means the lookup did not succeed, so an empty list is not evidence the record is absent. status/retrieval `empty` means verified absent. Latency fields (latency_ms, rtt_ms, elapsed_ms) are rounded to the nearest 50ms. queried_at and elapsed_ms are omitted unless --timestamps. Record TTLs are not included because they count down. Lists are sorted. Per-request header IDs (cf-ray, x-request-id, and similar) are omitted. Confidence is high, medium, or low. Finding severity is info, low, medium, or high. Purpose is placeholder, parked, redirect, ecommerce, marketing_site, web_application, mail_only, or unknown.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "tool", "domain", "queried_at", "elapsed_ms", "options", "privileges", "warnings", "errors", "skipped", "dns", "subdomains", "hosts", "web", "tls", "os_hints", "mail", "third_party", "rdap", "summary"],
+  "required": ["schema_version", "tool", "domain", "options", "privileges", "warnings", "errors", "skipped", "dns", "subdomains", "hosts", "web", "tls", "os_hints", "mail", "third_party", "rdap", "summary"],
   "properties": {
-    "schema_version": {"type": "string", "const": "1.0.0"},
+    "schema_version": {"type": "string", "const": "1.1.0"},
     "tool": {
       "type": "object",
       "additionalProperties": false,
@@ -48,6 +48,7 @@
         "only": {"type": "array", "items": {"type": "string"}},
         "no_subdomains": {"type": "boolean"},
         "require_root": {"type": "boolean"},
+        "timestamps": {"type": "boolean", "description": "When true, JSON includes queried_at and elapsed_ms. Default JSON omits them."},
         "resolvers": {"type": "array", "items": {"type": "string"}}
       }
     },

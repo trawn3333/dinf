@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/trawn3333/dinf/internal/model"
+	"github.com/trawn3333/dinf/internal/stable"
 	"github.com/trawn3333/dinf/internal/textutil"
 )
 
@@ -55,13 +56,15 @@ func Probe(ctx context.Context, client *http.Client, host, userAgent string, doc
 	}
 	if err != nil || page == nil {
 		if err != nil {
-			out.Error = err.Error()
+			out.Error = "failed to retrieve: " + stable.SanitizeError(err.Error())
 		} else {
-			out.Error = "no response"
+			out.Error = "failed to retrieve: no response"
 		}
+		out.Retrieval = model.StatusFailed
 		out.URL = "https://" + host + "/"
 		return out
 	}
+	out.Retrieval = model.StatusOK
 	out.URL = page.URL
 	out.FinalURL = page.Final
 	out.Status = page.Status
@@ -131,7 +134,7 @@ func follow(ctx context.Context, client *http.Client, rawURL, ua string) (*page,
 		}
 		req.Header.Set("User-Agent", ua)
 		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-		resp, err := client.Do(req)
+		resp, err := stable.DoHTTP(ctx, client, req)
 		if err != nil {
 			return nil, err
 		}
@@ -183,18 +186,22 @@ func fetchDoc(ctx context.Context, client *http.Client, rawURL, ua string, sitem
 		return &model.Doc{URL: rawURL}
 	}
 	req.Header.Set("User-Agent", ua)
-	resp, err := client.Do(req)
+	resp, err := stable.DoHTTP(ctx, client, req)
 	if err != nil {
-		return &model.Doc{URL: rawURL}
+		return &model.Doc{URL: rawURL, Retrieval: model.StatusFailed, Error: "failed to retrieve: " + stable.SanitizeError(err.Error())}
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	doc := &model.Doc{
-		URL:     rawURL,
-		Status:  resp.StatusCode,
-		Present: resp.StatusCode == 200 && len(body) > 0,
-		Bytes:   len(body),
-		Excerpt: textutil.OneLine(string(body), 240),
+		URL:       rawURL,
+		Status:    resp.StatusCode,
+		Present:   resp.StatusCode == 200 && len(body) > 0,
+		Bytes:     len(body),
+		Excerpt:   textutil.OneLine(string(body), 240),
+		Retrieval: model.StatusEmpty,
+	}
+	if doc.Present {
+		doc.Retrieval = model.StatusOK
 	}
 	if sitemap && doc.Present {
 		doc.Locations = strings.Count(strings.ToLower(string(body)), "<loc>")
@@ -217,11 +224,10 @@ func flatten(h http.Header) map[string]string {
 
 func interesting(h map[string]string) map[string]string {
 	keep := []string{
-		"server", "x-powered-by", "via", "x-cache", "cf-ray", "cf-cache-status",
-		"x-amz-cf-id", "x-amz-cf-pop", "x-served-by", "x-vercel-id", "x-vercel-cache",
-		"x-nf-request-id", "fly-request-id", "x-github-request-id", "x-aspnet-version",
+		"server", "x-powered-by", "via", "cf-cache-status",
+		"x-vercel-cache", "x-aspnet-version",
 		"x-aspnetmvc-version", "x-drupal-cache", "x-generator", "x-shopid", "x-sucuri-id",
-		"x-cdn", "content-type", "link", "x-timer",
+		"x-cdn", "content-type", "link",
 	}
 	out := map[string]string{}
 	for _, k := range keep {

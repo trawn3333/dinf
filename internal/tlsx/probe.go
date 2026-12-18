@@ -11,10 +11,32 @@ import (
 
 	"github.com/trawn3333/dinf/internal/model"
 	"github.com/trawn3333/dinf/internal/normalize"
+	"github.com/trawn3333/dinf/internal/stable"
 )
 
 // Probe dials host:443 and records the negotiated parameters and leaf certificate.
 func Probe(ctx context.Context, host string) model.TLS {
+	var out model.TLS
+	_ = stable.Do(ctx, func() error {
+		out = probeOnce(ctx, host)
+		if out.Error != "" && out.Protocol == "" && stable.Transient(errString(out.Error)) {
+			return errString(out.Error)
+		}
+		return nil
+	})
+	out.Error = stable.SanitizeError(out.Error)
+	out.VerifyError = stable.SanitizeError(out.VerifyError)
+	if out.Error != "" && out.Protocol == "" {
+		out.Error = "failed to retrieve: " + out.Error
+	}
+	return out
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+func probeOnce(ctx context.Context, host string) model.TLS {
 	out := model.TLS{Host: host, Port: 443, SANs: []string{}}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, "443"))

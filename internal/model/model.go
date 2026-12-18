@@ -1,11 +1,21 @@
 // Package model is the stable JSON document dinf prints with --json.
-// schema_version 1.0.0. Field names are part of the contract described in
+// schema_version 1.1.0. Field names are part of the contract described in
 // schema/dinf.schema.json.
 package model
 
 import "time"
 
-const SchemaVersion = "1.0.0"
+const SchemaVersion = "1.1.0"
+
+const (
+	// StatusOK means the lookup succeeded and returned data.
+	StatusOK = "ok"
+	// StatusEmpty means the lookup succeeded and the record is not present.
+	StatusEmpty = "empty"
+	// StatusFailed means the lookup did not succeed. An empty list next to this
+	// status is not evidence that the record is absent.
+	StatusFailed = "failed"
+)
 
 // Report is the full assessment. A null section was not run. An empty
 // array or object means the section ran and found nothing.
@@ -13,8 +23,8 @@ type Report struct {
 	SchemaVersion string       `json:"schema_version"`
 	Tool          Tool         `json:"tool"`
 	Domain        string       `json:"domain"`
-	QueriedAt     string       `json:"queried_at"`
-	ElapsedMS     int64        `json:"elapsed_ms"`
+	QueriedAt     string       `json:"queried_at,omitempty"`
+	ElapsedMS     int64        `json:"elapsed_ms,omitempty"`
 	Options       RunOptions   `json:"options"`
 	Privileges    Privileges   `json:"privileges"`
 	Warnings      []Warning    `json:"warnings"`
@@ -46,7 +56,14 @@ type RunOptions struct {
 	Only         []string `json:"only"`
 	NoSubdomains bool     `json:"no_subdomains"`
 	RequireRoot  bool     `json:"require_root"`
+	Timestamps   bool     `json:"timestamps"`
 	Resolvers    []string `json:"resolvers"`
+}
+
+// CheckStatus distinguishes a failed lookup from a verified absence.
+type CheckStatus struct {
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
 }
 
 // Privileges records whether raw ICMP was available.
@@ -96,16 +113,31 @@ type DNS struct {
 
 // Records holds the resource records that were queried.
 type Records struct {
-	A     []string  `json:"a"`
-	AAAA  []string  `json:"aaaa"`
-	CNAME []string  `json:"cname"`
-	NS    []NS      `json:"ns"`
-	SOA   *SOA      `json:"soa"`
-	MX    []MX      `json:"mx"`
-	TXT   []string  `json:"txt"`
-	CAA   []CAA     `json:"caa"`
-	SRV   []SRV     `json:"srv"`
-	HTTPS []HTTPSRR `json:"https"`
+	A      []string     `json:"a"`
+	AAAA   []string     `json:"aaaa"`
+	CNAME  []string     `json:"cname"`
+	NS     []NS         `json:"ns"`
+	SOA    *SOA         `json:"soa"`
+	MX     []MX         `json:"mx"`
+	TXT    []string     `json:"txt"`
+	CAA    []CAA        `json:"caa"`
+	SRV    []SRV        `json:"srv"`
+	HTTPS  []HTTPSRR    `json:"https"`
+	Status RecordStatus `json:"status"`
+}
+
+// RecordStatus is one entry per record type. status is ok, empty, or failed.
+type RecordStatus struct {
+	A     CheckStatus `json:"a"`
+	AAAA  CheckStatus `json:"aaaa"`
+	CNAME CheckStatus `json:"cname"`
+	NS    CheckStatus `json:"ns"`
+	SOA   CheckStatus `json:"soa"`
+	MX    CheckStatus `json:"mx"`
+	TXT   CheckStatus `json:"txt"`
+	CAA   CheckStatus `json:"caa"`
+	SRV   CheckStatus `json:"srv"`
+	HTTPS CheckStatus `json:"https"`
 }
 
 // NS is a nameserver and any glue addresses.
@@ -158,11 +190,14 @@ type HTTPSRR struct {
 
 // DNSSEC reports whether the zone appears signed.
 type DNSSEC struct {
-	Signed    bool `json:"signed"`
-	DS        bool `json:"ds"`
-	DNSKEY    bool `json:"dnskey"`
-	RRSIG     bool `json:"rrsig"`
-	Validated bool `json:"validated"`
+	Signed       bool   `json:"signed"`
+	DS           bool   `json:"ds"`
+	DNSKEY       bool   `json:"dnskey"`
+	RRSIG        bool   `json:"rrsig"`
+	Validated    bool   `json:"validated"`
+	DSStatus     string `json:"ds_status"`
+	DNSKEYStatus string `json:"dnskey_status"`
+	Error        string `json:"error,omitempty"`
 }
 
 // AXFR is the zone-transfer attempt. Status is allowed, refused, mixed, or unavailable.
@@ -195,7 +230,8 @@ type Subdomains struct {
 // CTResult describes the certificate-transparency source that was used.
 type CTResult struct {
 	Source    string `json:"source"`
-	NamesSeen int    `json:"names_seen"`
+	NamesSeen int    `json:"names_seen,omitempty"`
+	Retrieval string `json:"retrieval"`
 	Error     string `json:"error,omitempty"`
 }
 
@@ -207,6 +243,8 @@ type Subdomain struct {
 	WildcardMatch bool     `json:"wildcard_match"`
 	IPs           []string `json:"ips"`
 	CNAME         string   `json:"cname"`
+	Status        string   `json:"status"`
+	Error         string   `json:"error,omitempty"`
 }
 
 // Host is reachability and ownership for one hostname.
@@ -220,16 +258,18 @@ type Host struct {
 
 // IP is one address and whatever ownership data came back.
 type IP struct {
-	Address     string `json:"address"`
-	PTR         string `json:"ptr"`
-	ASN         int    `json:"asn,omitempty"`
-	Prefix      string `json:"prefix"`
-	ASName      string `json:"as_name"`
-	Country     string `json:"country"`
-	Registry    string `json:"registry"`
-	Network     string `json:"network"`
-	NetworkRole string `json:"network_role"`
-	Private     bool   `json:"private"`
+	Address      string `json:"address"`
+	PTR          string `json:"ptr"`
+	ASN          int    `json:"asn,omitempty"`
+	Prefix       string `json:"prefix"`
+	ASName       string `json:"as_name"`
+	Country      string `json:"country"`
+	Registry     string `json:"registry"`
+	Network      string `json:"network"`
+	NetworkRole  string `json:"network_role"`
+	Private      bool   `json:"private"`
+	LookupStatus string `json:"lookup_status"`
+	LookupError  string `json:"lookup_error,omitempty"`
 }
 
 // Port is one TCP connect check. State is open, closed, or filtered.
@@ -269,6 +309,7 @@ type Web struct {
 	Sitemap         *Doc                 `json:"sitemap,omitempty"`
 	SecurityTxt     *Doc                 `json:"security_txt,omitempty"`
 	Technologies    []Technology         `json:"technologies"`
+	Retrieval       string               `json:"retrieval"`
 	Error           string               `json:"error,omitempty"`
 }
 
@@ -302,6 +343,8 @@ type Doc struct {
 	Bytes     int    `json:"bytes"`
 	Locations int    `json:"locations,omitempty"`
 	Excerpt   string `json:"excerpt"`
+	Retrieval string `json:"retrieval"`
+	Error     string `json:"error,omitempty"`
 }
 
 // Technology is one fingerprint match.
@@ -378,6 +421,7 @@ type SPF struct {
 	All            string      `json:"all"`
 	DNSLookups     int         `json:"dns_lookups"`
 	Warnings       []string    `json:"warnings"`
+	Retrieval      string      `json:"retrieval"`
 	Error          string      `json:"error,omitempty"`
 }
 
@@ -394,6 +438,7 @@ type DMARC struct {
 	ADKIM     string   `json:"adkim"`
 	ASPF      string   `json:"aspf"`
 	Warnings  []string `json:"warnings"`
+	Retrieval string   `json:"retrieval"`
 	Error     string   `json:"error,omitempty"`
 }
 
@@ -409,25 +454,30 @@ type DKIM struct {
 type DKIMRec struct {
 	Selector string `json:"selector"`
 	Record   string `json:"record"`
+	Status   string `json:"status"`
+	Error    string `json:"error,omitempty"`
 }
 
 // MTASTS is the MTA-STS TXT and, when fetched, the policy.
 type MTASTS struct {
-	Present bool     `json:"present"`
-	TXT     string   `json:"txt"`
-	ID      string   `json:"id"`
-	Mode    string   `json:"mode"`
-	MX      []string `json:"mx"`
-	MaxAge  int      `json:"max_age"`
-	Policy  string   `json:"policy"`
-	Error   string   `json:"error,omitempty"`
+	Present   bool     `json:"present"`
+	TXT       string   `json:"txt"`
+	ID        string   `json:"id"`
+	Mode      string   `json:"mode"`
+	MX        []string `json:"mx"`
+	MaxAge    int      `json:"max_age"`
+	Policy    string   `json:"policy"`
+	Retrieval string   `json:"retrieval"`
+	Error     string   `json:"error,omitempty"`
 }
 
 // TLSRPT is the TLS reporting record.
 type TLSRPT struct {
-	Present bool     `json:"present"`
-	Record  string   `json:"record"`
-	RUA     []string `json:"rua"`
+	Present   bool     `json:"present"`
+	Record    string   `json:"record"`
+	RUA       []string `json:"rua"`
+	Retrieval string   `json:"retrieval"`
+	Error     string   `json:"error,omitempty"`
 }
 
 // BIMI is the default BIMI record.
@@ -436,6 +486,8 @@ type BIMI struct {
 	Record    string `json:"record"`
 	Location  string `json:"location"`
 	Authority string `json:"authority"`
+	Retrieval string `json:"retrieval"`
+	Error     string `json:"error,omitempty"`
 }
 
 // SMTP is a banner and STARTTLS check on port 25.
@@ -468,6 +520,7 @@ type RDAP struct {
 	Updated     string   `json:"updated"`
 	Expires     string   `json:"expires"`
 	Nameservers []string `json:"nameservers"`
+	Retrieval   string   `json:"retrieval"`
 	Error       string   `json:"error,omitempty"`
 }
 

@@ -136,7 +136,7 @@ func findings(r *model.Report, now time.Time) []model.Finding {
 	if r.DNS != nil && (r.DNS.AXFR.Status == "allowed" || r.DNS.AXFR.Status == "mixed") {
 		out = append(out, model.Finding{Severity: "high", Title: "Zone transfer is allowed", Detail: "At least one authoritative nameserver accepted AXFR. The record contents were not stored."})
 	}
-	if r.DNS != nil && !r.DNS.DNSSEC.Signed {
+	if r.DNS != nil && !r.DNS.DNSSEC.Signed && r.DNS.DNSSEC.DSStatus != model.StatusFailed && r.DNS.DNSSEC.DNSKEYStatus != model.StatusFailed {
 		out = append(out, model.Finding{Severity: "info", Title: "DNSSEC not detected", Detail: "No DS, DNSKEY, or RRSIG was returned for this name."})
 	}
 	if r.Subdomains != nil && r.Subdomains.Wildcard {

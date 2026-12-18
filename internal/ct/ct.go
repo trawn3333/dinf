@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/trawn3333/dinf/internal/model"
 	"github.com/trawn3333/dinf/internal/normalize"
+	"github.com/trawn3333/dinf/internal/stable"
 )
 
 // Result is a passive name list. Source is crt.sh or certspotter.
@@ -18,6 +21,7 @@ type Result struct {
 	Names        []string
 	Seen         int
 	Source       string
+	Retrieval    string
 	Error        string
 	WildcardCert bool
 }
@@ -28,7 +32,7 @@ func Lookup(ctx context.Context, domain string) Result {
 	defer cancel()
 	names, seen, wild, err := fromJSON(ctx, "https://crt.sh/?q=%25."+domain+"&output=json&exclude=expired", domain, true)
 	if err == nil && (len(names) > 0 || wild) {
-		return Result{Names: names, Seen: seen, Source: "crt.sh", WildcardCert: wild}
+		return Result{Names: names, Seen: seen, Source: "ct", Retrieval: model.StatusOK, WildcardCert: wild}
 	}
 	first := "crt.sh returned no names"
 	if err != nil {
@@ -36,13 +40,13 @@ func Lookup(ctx context.Context, domain string) Result {
 	}
 	names, seen, wild, err = fromJSON(ctx, "https://api.certspotter.com/v1/issuances?domain="+domain+"&include_subdomains=true&expand=dns_names", domain, false)
 	if err == nil && (len(names) > 0 || wild) {
-		return Result{Names: names, Seen: seen, Source: "certspotter", Error: first, WildcardCert: wild}
+		return Result{Names: names, Seen: seen, Source: "ct", Retrieval: model.StatusOK, WildcardCert: wild}
 	}
 	second := "certspotter failed"
 	if err != nil {
 		second = "certspotter: " + err.Error()
 	}
-	return Result{Names: []string{}, Error: first + "; " + second}
+	return Result{Names: []string{}, Retrieval: model.StatusFailed, Error: "failed to retrieve: " + stable.SanitizeError(first+"; "+second)}
 }
 
 func fromJSON(ctx context.Context, url, domain string, crtsh bool) ([]string, int, bool, error) {
@@ -52,7 +56,7 @@ func fromJSON(ctx context.Context, url, domain string, crtsh bool) ([]string, in
 	}
 	req.Header.Set("User-Agent", "dinf")
 	req.Header.Set("Accept", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := stable.DoHTTP(ctx, http.DefaultClient, req)
 	if err != nil {
 		return nil, 0, false, err
 	}
@@ -100,6 +104,7 @@ func fromJSON(ctx context.Context, url, domain string, crtsh bool) ([]string, in
 	for name := range acc {
 		out = append(out, name)
 	}
+	sort.Strings(out)
 	return out, seen, wild, nil
 }
 

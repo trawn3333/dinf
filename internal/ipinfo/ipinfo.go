@@ -13,30 +13,40 @@ import (
 	"github.com/trawn3333/dinf/internal/dnsx"
 	"github.com/trawn3333/dinf/internal/model"
 	"github.com/trawn3333/dinf/internal/normalize"
+	"github.com/trawn3333/dinf/internal/stable"
 )
 
 // Lookup fills PTR, ASN, and a hosting/CDN guess. Failures leave the address usable.
 func Lookup(ctx context.Context, r *dnsx.Resolver, ip string) model.IP {
-	out := model.IP{Address: ip}
+	out := model.IP{Address: ip, LookupStatus: model.StatusOK}
 	parsed := net.ParseIP(ip)
 	if parsed == nil {
+		out.LookupStatus = model.StatusFailed
+		out.LookupError = "invalid address"
 		return out
 	}
 	out.Private = IsNonPublic(parsed)
-	if r != nil {
-		if ptr := lookupPTR(ctx, r, parsed); ptr != "" {
-			out.PTR = ptr
-		}
-	}
 	if out.Private || r == nil {
+		out.LookupStatus = "skipped"
 		return out
+	}
+	if ptr, err := lookupPTR(ctx, r, parsed); err != nil {
+		out.LookupStatus = model.StatusFailed
+		out.LookupError = "failed to retrieve: " + stable.SanitizeError(err.Error())
+	} else {
+		out.PTR = ptr
 	}
 	name := cymruOrigin(parsed)
 	if name == "" {
 		return out
 	}
 	txts, err := r.LookupTXT(ctx, name)
-	if err != nil || len(txts) == 0 {
+	if err != nil {
+		out.LookupStatus = model.StatusFailed
+		out.LookupError = "failed to retrieve: " + stable.SanitizeError(err.Error())
+		return out
+	}
+	if len(txts) == 0 {
 		return out
 	}
 	asn, prefix, cc, reg, err := ParseOrigin(txts[0])
@@ -59,21 +69,27 @@ func Lookup(ctx context.Context, r *dnsx.Resolver, ip string) model.IP {
 	return out
 }
 
-func lookupPTR(ctx context.Context, r *dnsx.Resolver, ip net.IP) string {
+func lookupPTR(ctx context.Context, r *dnsx.Resolver, ip net.IP) (string, error) {
 	arpa, err := reverse(ip)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	msg, _, err := r.Exchange(ctx, arpa, dns.TypePTR)
 	if err != nil || msg == nil {
-		return ""
+		if err == nil {
+			err = fmt.Errorf("no response")
+		}
+		return "", err
+	}
+	if msg.Rcode == dns.RcodeNameError {
+		return "", nil
 	}
 	for _, rr := range msg.Answer {
 		if ptr, ok := rr.(*dns.PTR); ok {
-			return normalize.Host(ptr.Ptr)
+			return normalize.Host(ptr.Ptr), nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 func reverse(ip net.IP) (string, error) {

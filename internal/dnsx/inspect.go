@@ -8,6 +8,7 @@ import (
 	"github.com/trawn3333/dinf/internal/fanout"
 	"github.com/trawn3333/dinf/internal/model"
 	"github.com/trawn3333/dinf/internal/normalize"
+	"github.com/trawn3333/dinf/internal/stable"
 )
 
 // Common SRV prefixes queried under the domain.
@@ -65,15 +66,22 @@ func Inspect(ctx context.Context, r *Resolver, domain string) (*model.DNS, []mod
 	})
 
 	var checkErrs []model.CheckError
+	srvSeen := 0
+	var srvErr string
 	for i, job := range jobs {
 		if errs[i] != nil {
-			if job.key != "srv" {
-				checkErrs = append(checkErrs, model.CheckError{Check: "dns:" + job.key, Message: errs[i].Error()})
+			msg := stable.SanitizeError(errs[i].Error())
+			checkErrs = append(checkErrs, model.CheckError{Check: "dns:" + job.key, Message: msg})
+			if job.key == "srv" {
+				srvErr = msg
+				continue
 			}
+			failRecord(out, job.key, msg)
 			continue
 		}
 		msg := msgs[i]
 		if msg == nil {
+			failRecord(out, job.key, "no response")
 			continue
 		}
 		if out.Resolver == "" && servers[i] != "" && (job.key == "a" || job.key == "ns") {
@@ -88,34 +96,58 @@ func Inspect(ctx context.Context, r *Resolver, domain string) (*model.DNS, []mod
 		switch job.key {
 		case "a":
 			out.Records.A, out.Records.CNAME = mergeCNAME(out.Records.CNAME, addrsOfTypeA(msg))
+			noteRecord(out, "a", len(out.Records.A))
 		case "aaaa":
 			out.Records.AAAA, out.Records.CNAME = mergeCNAME(out.Records.CNAME, addrsOfTypeAAAA(msg))
+			noteRecord(out, "aaaa", len(out.Records.AAAA))
 		case "ns":
 			out.Records.NS = nsFrom(msg)
+			noteRecord(out, "ns", len(out.Records.NS))
 		case "soa":
 			if soa := soaFrom(msg); soa != nil {
 				out.Records.SOA = soa
+				noteRecord(out, "soa", 1)
+			} else {
+				noteRecord(out, "soa", 0)
 			}
 		case "mx":
 			out.Records.MX = mxFrom(msg)
+			noteRecord(out, "mx", len(out.Records.MX))
 		case "txt":
 			out.Records.TXT = txtFrom(msg)
+			noteRecord(out, "txt", len(out.Records.TXT))
 		case "caa":
 			out.Records.CAA = caaFrom(msg)
+			noteRecord(out, "caa", len(out.Records.CAA))
 		case "https":
 			out.Records.HTTPS = httpsFrom(msg)
+			noteRecord(out, "https", len(out.Records.HTTPS))
 		case "dnskey":
 			if msg.Rcode == dns.RcodeSuccess && hasType(msg, dns.TypeDNSKEY) {
 				out.DNSSEC.DNSKEY = true
+				out.DNSSEC.DNSKEYStatus = model.StatusOK
+			} else {
+				out.DNSSEC.DNSKEYStatus = model.StatusEmpty
 			}
 		case "ds":
 			if msg.Rcode == dns.RcodeSuccess && hasType(msg, dns.TypeDS) {
 				out.DNSSEC.DS = true
+				out.DNSSEC.DSStatus = model.StatusOK
+			} else {
+				out.DNSSEC.DSStatus = model.StatusEmpty
 			}
 		case "srv":
-			out.Records.SRV = append(out.Records.SRV, srvFrom(job.name, domain, msg)...)
+			got := srvFrom(job.name, domain, msg)
+			srvSeen += len(got)
+			out.Records.SRV = append(out.Records.SRV, got...)
 		}
 	}
+	if srvErr != "" {
+		out.Records.Status.SRV = model.CheckStatus{Status: model.StatusFailed, Error: srvErr}
+	} else {
+		noteRecord(out, "srv", srvSeen)
+	}
+	cnameStatus(out)
 	if out.Resolver == "" {
 		for _, s := range servers {
 			if s != "" {
@@ -419,4 +451,88 @@ func srvFrom(qname, domain string, msg *dns.Msg) []model.SRV {
 		})
 	}
 	return out
+}
+
+func failRecord(d *model.DNS, key, err string) {
+	st := model.CheckStatus{Status: model.StatusFailed, Error: err}
+	switch key {
+	case "a":
+		d.Records.Status.A = st
+		d.Records.A = nil
+	case "aaaa":
+		d.Records.Status.AAAA = st
+		d.Records.AAAA = nil
+	case "ns":
+		d.Records.Status.NS = st
+		d.Records.NS = nil
+	case "soa":
+		d.Records.Status.SOA = st
+		d.Records.SOA = nil
+	case "mx":
+		d.Records.Status.MX = st
+		d.Records.MX = nil
+	case "txt":
+		d.Records.Status.TXT = st
+		d.Records.TXT = nil
+	case "caa":
+		d.Records.Status.CAA = st
+		d.Records.CAA = nil
+	case "https":
+		d.Records.Status.HTTPS = st
+		d.Records.HTTPS = nil
+	case "dnskey":
+		d.DNSSEC.DNSKEYStatus = model.StatusFailed
+		d.DNSSEC.Error = err
+	case "ds":
+		d.DNSSEC.DSStatus = model.StatusFailed
+		if d.DNSSEC.Error == "" {
+			d.DNSSEC.Error = err
+		}
+	}
+}
+
+func noteRecord(d *model.DNS, key string, n int) {
+	st := model.CheckStatus{Status: model.StatusEmpty}
+	if n > 0 {
+		st.Status = model.StatusOK
+	}
+	switch key {
+	case "a":
+		d.Records.Status.A = st
+	case "aaaa":
+		d.Records.Status.AAAA = st
+	case "ns":
+		d.Records.Status.NS = st
+	case "soa":
+		d.Records.Status.SOA = st
+	case "mx":
+		d.Records.Status.MX = st
+	case "txt":
+		d.Records.Status.TXT = st
+	case "caa":
+		d.Records.Status.CAA = st
+	case "https":
+		d.Records.Status.HTTPS = st
+	case "srv":
+		d.Records.Status.SRV = st
+		if st.Status == model.StatusEmpty && d.Records.SRV == nil {
+			d.Records.SRV = []model.SRV{}
+		}
+	}
+}
+
+func cnameStatus(d *model.DNS) {
+	if d.Records.Status.A.Status == model.StatusFailed && d.Records.Status.AAAA.Status == model.StatusFailed && len(d.Records.CNAME) == 0 {
+		d.Records.Status.CNAME = model.CheckStatus{Status: model.StatusFailed, Error: "address lookups failed"}
+		d.Records.CNAME = nil
+		return
+	}
+	if len(d.Records.CNAME) == 0 {
+		d.Records.Status.CNAME = model.CheckStatus{Status: model.StatusEmpty}
+		if d.Records.CNAME == nil {
+			d.Records.CNAME = []string{}
+		}
+		return
+	}
+	d.Records.Status.CNAME = model.CheckStatus{Status: model.StatusOK}
 }

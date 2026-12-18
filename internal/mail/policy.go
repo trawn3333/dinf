@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/trawn3333/dinf/internal/model"
+	"github.com/trawn3333/dinf/internal/stable"
 	"github.com/trawn3333/dinf/internal/textutil"
 )
 
@@ -181,9 +182,14 @@ func Software(banner string) string {
 func SMTPCheck(ctx context.Context, host string) model.SMTP {
 	out := model.SMTP{Host: host, Port: 25, EHLO: []string{}}
 	dialer := net.Dialer{Timeout: 5 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, "25"))
+	var conn net.Conn
+	err := stable.Do(ctx, func() error {
+		var e error
+		conn, e = dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, "25"))
+		return e
+	})
 	if err != nil {
-		out.Error = err.Error()
+		out.Error = "failed to retrieve: dial tcp " + host + ":25: " + dialCause(stable.SanitizeError(err.Error()))
 		return out
 	}
 	defer conn.Close()
@@ -270,6 +276,13 @@ func trimCode(line string) string {
 		return strings.TrimSpace(line[4:])
 	}
 	return strings.TrimSpace(line)
+}
+
+func dialCause(msg string) string {
+	if i := strings.LastIndex(msg, ": "); i >= 0 {
+		return msg[i+2:]
+	}
+	return msg
 }
 
 func tlsVersion(v uint16) string {

@@ -14,22 +14,24 @@ import (
 
 	"github.com/trawn3333/dinf/internal/model"
 	"github.com/trawn3333/dinf/internal/normalize"
+	"github.com/trawn3333/dinf/internal/stable"
 )
 
 // Lookup prefers RDAP and falls back to WHOIS port 43.
 func Lookup(ctx context.Context, domain string) model.RDAP {
-	out := model.RDAP{Status: []string{}, Nameservers: []string{}}
+	out := model.RDAP{Status: []string{}, Nameservers: []string{}, Retrieval: model.StatusFailed}
 	if rdap, err := lookupRDAP(ctx, domain); err == nil && (rdap.Registrar != "" || rdap.Created != "" || len(rdap.Nameservers) > 0) {
+		rdap.Retrieval = model.StatusOK
 		return rdap
 	} else if err != nil {
-		out.Error = "rdap: " + err.Error()
+		out.Error = "failed to retrieve: rdap: " + stable.SanitizeError(err.Error())
 	}
 	text, err := queryWHOIS(ctx, "whois.iana.org", domain)
 	if err != nil {
 		if out.Error != "" {
 			out.Error += "; "
 		}
-		out.Error += "whois: " + err.Error()
+		out.Error += "failed to retrieve: whois: " + stable.SanitizeError(err.Error())
 		return out
 	}
 	parsed, refer := ParseWHOIS(text)
@@ -47,6 +49,7 @@ func Lookup(ctx context.Context, domain string) model.RDAP {
 		return out
 	}
 	parsed.Source = "whois"
+	parsed.Retrieval = model.StatusOK
 	if parsed.Status == nil {
 		parsed.Status = []string{}
 	}
@@ -67,7 +70,7 @@ func lookupRDAP(ctx context.Context, domain string) (model.RDAP, error) {
 	req.Header.Set("Accept", "application/rdap+json, application/json")
 	req.Header.Set("User-Agent", "dinf")
 	client := &http.Client{Timeout: 8 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := stable.DoHTTP(ctx, client, req)
 	if err != nil {
 		return out, err
 	}
@@ -174,7 +177,12 @@ func vcardFN(raw json.RawMessage) string {
 
 func queryWHOIS(ctx context.Context, server, query string) (string, error) {
 	d := net.Dialer{Timeout: 6 * time.Second}
-	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(server, "43"))
+	var conn net.Conn
+	err := stable.Do(ctx, func() error {
+		var e error
+		conn, e = d.DialContext(ctx, "tcp", net.JoinHostPort(server, "43"))
+		return e
+	})
 	if err != nil {
 		return "", err
 	}

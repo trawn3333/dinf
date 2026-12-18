@@ -114,13 +114,17 @@ Optional environment variables, never required and never printed: `SECURITYTRAIL
 
 ## JSON
 
-`dinf --json` prints one document. `dinf --schema` prints the schema, which is also `schema/dinf.schema.json`. `schema_version` is `1.0.0`. A null section was not run. An empty array means the section ran and found nothing. Finding severity is `info`, `low`, `medium`, or `high`. `privileges.icmp_mode` is `raw`, `unprivileged`, or `unavailable`.
+`dinf --json` prints one document. `dinf --schema` prints the schema, which is also `schema/dinf.schema.json`. `schema_version` is `1.1.0`. A null section was not run. An empty array with status `empty` means the lookup succeeded and the record is absent. Status `failed` means the lookup did not succeed after retries, so the record was not verified absent. Finding severity is `info`, `low`, `medium`, or `high`. `privileges.icmp_mode` is `raw`, `unprivileged`, or `unavailable`.
+
+Transient timeouts, connection resets, DNS SERVFAIL, and HTTP 429/5xx are retried twice with a short backoff. A refused connection is left as a result.
+
+`latency_ms`, `rtt_ms`, and `elapsed_ms` are rounded to the nearest 50 milliseconds. Record TTLs are not stored, because they count down on every recursive query. Default JSON omits `queried_at` and `elapsed_ms`. Pass `--timestamps` to include them. Lists are sorted, and per-request header identifiers such as `cf-ray` are omitted. `diff -u <(dinf --json example.com) <(dinf --json example.com)` should be empty when the domain and the network path are unchanged. Anycast addresses, a zone that publishes two different SOAs, and which names a certificate-transparency response includes can still change between runs. Those are different answers from the network, not timer noise.
 
 ## Sample: example.com
 
 ```
 dinf 0.1.0  example.com
-2026-12-15 02:25:28 UTC   17.8s   schema 1.0.0
+2026-12-15 02:25:28 UTC   17.8s   schema 1.1.0
 
 Warnings
   ICMP ping and TTL-based OS hints were skipped because this process cannot open a raw
@@ -242,7 +246,7 @@ Abbreviated JSON from the same kind of run (`dinf --json example.com`). Closed p
 
 ```json
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "tool": {"name": "dinf", "version": "0.1.0"},
   "domain": "example.com",
   "privileges": {
@@ -297,7 +301,7 @@ Abbreviated JSON from the same kind of run (`dinf --json example.com`). Closed p
 
 ```
 dinf 0.1.0  github.com
-2026-12-15 02:29:19 UTC   22.5s   schema 1.0.0
+2026-12-15 02:29:19 UTC   22.5s   schema 1.1.0
 
 Warnings
   ICMP ping and TTL-based OS hints were skipped because this process cannot open a raw
@@ -327,7 +331,7 @@ DNS is Amazon Route 53 and NS1. The apex is GitHub on Fastly, mail is Microsoft 
 
 ```
 dinf 0.1.0  wordpress.org
-2026-12-15 02:29:41 UTC   47.0s   schema 1.0.0
+2026-12-15 02:29:41 UTC   47.0s   schema 1.1.0
 
 Warnings
   ICMP ping and TTL-based OS hints were skipped because this process cannot open a raw

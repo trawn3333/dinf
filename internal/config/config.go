@@ -29,6 +29,7 @@ type Config struct {
 	NoSubdomains bool
 	NoColor      bool
 	RequireRoot  bool
+	Timestamps   bool
 	Timeout      time.Duration
 	Concurrency  int
 	Only         map[string]bool
@@ -133,6 +134,7 @@ func Parse(args []string, version string, out io.Writer) (Config, error) {
 		resolvers   string
 		showVersion bool
 		showSchema  bool
+		timestamps  bool
 	)
 	fs.BoolVar(&asJSON, "json", false, "print the report as JSON instead of text")
 	fs.BoolVar(&quick, "quick", false, "skip slower checks (subdomain wordlist, certificate transparency, extended ports, SMTP banner, MTA-STS fetch)")
@@ -146,6 +148,7 @@ func Parse(args []string, version string, out io.Writer) (Config, error) {
 	fs.BoolVar(&privileged, "privileged", false, "alias of --require-root")
 	fs.BoolVar(&showVersion, "version", false, "print the version and exit")
 	fs.BoolVar(&showSchema, "schema", false, "print the JSON schema and exit")
+	fs.BoolVar(&timestamps, "timestamps", false, "include queried_at and elapsed_ms in JSON (omitted by default so unchanged domains diff cleanly)")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -197,6 +200,7 @@ func Parse(args []string, version string, out io.Writer) (Config, error) {
 		NoSubdomains: noSub,
 		NoColor:      noColor,
 		RequireRoot:  requireRoot || privileged,
+		Timestamps:   timestamps,
 		Timeout:      timeout,
 		Concurrency:  concurrency,
 		Only:         onlyMap,
