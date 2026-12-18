@@ -1,0 +1,42 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Origin: dinf
+Label: dinf
+Suite: stable
+Codename: stable
+Architectures: amd64 arm64
+Components: main
+Description: dinf apt repository
+Date: Fri, 18 Dec 2026 17:08:23 +0000
+MD5Sum:
+ c952dce67aafed98b51da423d666d488 512 main/binary-amd64/Packages
+ d5a52ab05a4c1309e1b6fa1afa63f286 378 main/binary-amd64/Packages.gz
+ d39022b1a00549ef772e06075445b89c 512 main/binary-arm64/Packages
+ 6bb4e394ee52795bbcc09ec639551e69 377 main/binary-arm64/Packages.gz
+SHA256:
+ f031bf9b127ebd7ae09792e77b8b042b19ec1e2da1246e695954ac75ec6e1074 512 main/binary-amd64/Packages
+ a6813021b1cb5ea41c00a262bb57f01a3cfca120ca65c58add612cd24bc3e1c1 378 main/binary-amd64/Packages.gz
+ 90b68f4e7e3c0a83416e3efce4088722f7719c87c34b388f2eea8ed597a1efec 512 main/binary-arm64/Packages
+ 21a921ff9578ffd1daaf71a58ef8a41601628843d2a6cbde346f62edd2e2a640 377 main/binary-arm64/Packages.gz
+SHA512:
+ 770aaef1586bea789b7ffe8d1e51b570dc807ef0bd2649dba0c128f67e7927f5486bb252a3b8b437bfd1873ecfde813a5600d968ca057b0c6078f026d562415d 512 main/binary-amd64/Packages
+ 2397d905d2517cf7ccb7c2812eea8301319547a52a7ab17080aed5a1f215014ba302a7bad4ab4b594264988609562026da189145a1e18c107839db28c43a7d64 378 main/binary-amd64/Packages.gz
+ 2b8a434bf96dbf031395779623d9ca278f08d0adf27dfb22565132815f51c65e58c8da58174e01c7bc6c87477dad6a07a8fb0053853029884473f9bc1ed1d09d 512 main/binary-arm64/Packages
+ 12d4d70e1ef2e1383151baff13677c0bbd80e0d844393e696485872b95936b6dea0c13e74fa5c10e3d772670b427b51f4da67e9fdd1c58f33870bc70266e33ef 377 main/binary-arm64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCgAdFiEENFuPMKQo0lLRWVh4x/rxmJAwxEkFAmslaIcACgkQx/rxmJAw
+xEmqgA//fmVGDNWD8i0iIcRpLKJcXteP9NSTiWApiPtjpL0YOi2zq3gD4ZnxP+Vx
+3YmKHcPHLXHLUbc+Y9873k00ydBY5xaq1imPzMVZAzrOPZ9jIjk/VCPPvrtmOObT
+lZjQhBYOBJXv0WC9Us6JqxUAVPXI3gOdHktje8Ij03Tn2+GHGwMxdYuCk/eOeKqQ
+jbF6+a86yEln10fxcrvinuk04PANokFoPjlzstNOF4RDC8NnpjHUTETSMkesw2zX
+UvzPjWDCy57E/bTaJaO4t3lQagitPlu/DfqbnV24sQ/23bnTn6PZTsQq0GqxLXiB
+2lNK1zOElBdW3DwgvvItGULdw/lgfpCtEnaiaohAyBqsjrQ2hSOJ6o8skacrgYLx
+2QYQ1RACgDIoNLFpsBQvpDxvM/aR5mJfQnLXU/8xNzpsvm1bAWBJ9pldi54dNjbV
+GkT73LgAoJ1TzrTQk5CYM3JNOKaureHWmlaaZ0dOBUhe7qWRQcMXMHfYijXi5Voe
+8HJjUCjKBl1uF6E6W4CHaM5fr2742a1WppKSKSpyhWBC2F4Cwez90DnPRmrvF6fG
+5gYd6eioLtKMFWog5Xo54uNQcwWP7SKoCd8VaQpLXPnD0PayUSAvkyT72nVnoMP2
+qSTInG1O9uUZqu9YU3UkMSyAw3qozO9EhVUnOHEBA/qeshgz/ts=
+=iSSi
+-----END PGP SIGNATURE-----

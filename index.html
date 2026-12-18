@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>dinf apt repository</title>
+<body>
+<h1>dinf apt repository</h1>
+<p>Install on Pop!_OS or Ubuntu:</p>
+<pre>
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/dinf-archive-keyring.gpg https://trawn3333.github.io/dinf/dinf-archive-keyring.gpg
+echo "deb [signed-by=/etc/apt/keyrings/dinf-archive-keyring.gpg] https://trawn3333.github.io/dinf stable main" | sudo tee /etc/apt/sources.list.d/dinf.list
+sudo apt update
+sudo apt install dinf
+</pre>
+<p>Source: <a href="https://github.com/trawn3333/dinf">github.com/trawn3333/dinf</a></p>
+</body>
+</html>

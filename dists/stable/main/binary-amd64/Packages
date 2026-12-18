@@ -1,0 +1,15 @@
+Package: dinf
+Version: 0.2.0
+Architecture: amd64
+Maintainer: trawn3333 <trawn3333@users.noreply.github.com>
+Installed-Size: 6755
+Filename: pool/main/dinf_0.2.0_amd64.deb
+Size: 2882144
+MD5sum: 1c575c19115dc76faf12b6f7266c1827
+SHA1: 987d899a91fdf2d625c6b42a2036978e2d6399c8
+SHA256: fddb06e626805a5309cd08f3b1879c3de24668878962dd4f09b1d08f1b5ae1ea
+Section: utils
+Priority: optional
+Homepage: https://github.com/trawn3333/dinf
+Description: Assess how a domain is configured, what stack it runs, and what it is for.
+
